@@ -29,8 +29,8 @@ def parse_args():
     parser.add_argument("--min-length", type=int, required=True,
                         help="Minimum contig length (bp) to keep.")
     parser.add_argument("--prefix", required=True, help="Prefix for new contig names.")
-    parser.add_argument("--pad-width", type=int, default=6,
-                        help="Zero-padding width for contig index (default: 6).")
+    parser.add_argument("--pad-width", type=int, default=7,
+                        help="Zero-padding width for contig index (default: 7).")
     parser.add_argument("--line-width", type=int, default=80,
                         help="Wrap output sequences at this width; 0 disables wrapping (default: 80).")
     args = parser.parse_args()
