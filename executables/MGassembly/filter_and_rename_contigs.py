@@ -5,7 +5,8 @@ Contigs shorter than --min-length are dropped. Kept contigs are renamed to
 <prefix>_<zero-padded index> (e.g. ASBP005A_000001), which uses only ASCII
 letters, digits, and underscores so the output can be imported directly into
 anvi'o. A tab-separated map from new to original headers is written alongside,
-plus a short summary report.
+plus a short summary report. Sequences are written on a single line by default
+(use --line-width to wrap them).
 
 Uses only the Python standard library. Gzipped input is supported.
 """
@@ -31,8 +32,9 @@ def parse_args():
     parser.add_argument("--prefix", required=True, help="Prefix for new contig names.")
     parser.add_argument("--pad-width", type=int, default=7,
                         help="Zero-padding width for contig index (default: 7).")
-    parser.add_argument("--line-width", type=int, default=80,
-                        help="Wrap output sequences at this width; 0 disables wrapping (default: 80).")
+    parser.add_argument("--line-width", type=int, default=0,
+                        help="Wrap output sequences at this width; 0 writes each sequence "
+                             "on a single line (default: 0).")
     args = parser.parse_args()
 
     if args.min_length < 1:
