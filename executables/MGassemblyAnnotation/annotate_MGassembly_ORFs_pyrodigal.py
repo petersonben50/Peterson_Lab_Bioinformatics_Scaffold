@@ -10,13 +10,52 @@ logging.basicConfig(level=logging.INFO, format='[%(asctime)s] %(levelname)s: %(m
 logger = logging.getLogger(__name__)
 
 
+def clean_protein_fasta(protein_path: str):
+    """
+    Cleans a pyrodigal protein FASTA file in place.
+
+    - Truncates each header to the ORF name (everything after the first whitespace is dropped).
+    - Joins wrapped sequence lines so each sequence occupies a single line.
+    - Strips the trailing '*' stop-codon marker from each sequence.
+
+    Args:
+        protein_path (str): Path to the protein FASTA file to clean.
+    """
+    records = []
+    header = None
+    seq_parts = []
+
+    def flush():
+        if header is None:
+            return
+        seq = "".join(seq_parts).rstrip("*")
+        records.append(f"{header}\n{seq}\n")
+
+    with open(protein_path, "r") as fh:
+        for line in fh:
+            line = line.rstrip("\n")
+            if line.startswith(">"):
+                flush()
+                header = line.split(None, 1)[0]
+                seq_parts = []
+            elif line.strip():
+                seq_parts.append(line.strip())
+    flush()
+
+    tmp_path = protein_path + ".tmp"
+    with open(tmp_path, "w") as out:
+        out.writelines(records)
+    os.replace(tmp_path, protein_path)
+
+
 def run_pyrodigal(
     input_assemblies: list,
     output_dir: str = None,
     output_format: str = "gff",
     procedure: str = "anon",
     protein_ext: str = ".faa",
-    gff_ext: str = ".gff"
+    gff_ext: str = ".gff",
+    clean_proteins: bool = True
 ):
     """
     Constructs and executes the pyrodigal command for ORF prediction.
@@ -28,6 +67,7 @@ def run_pyrodigal(
         procedure (str): Procedure mode (single, meta, anon). Default: "anon"
         protein_ext (str): Extension for protein output files. Default: ".faa"
         gff_ext (str): Extension for GFF output files. Default: ".gff"
+        clean_proteins (bool): Clean protein FASTA headers/sequences after prediction. Default: True
     """
 
     # --- Input Validation ---
@@ -70,6 +110,9 @@ def run_pyrodigal(
             # Use subprocess.run for cleaner handling of process execution
             subprocess.run(cmd, check=True, text=True, capture_output=False)
             logger.info(f"Pyrodigal execution completed successfully for {input_assembly}.")
+            if clean_proteins:
+                logger.info(f"Cleaning protein FASTA headers and sequences: {protein_output}")
+                clean_protein_fasta(protein_output)
         except subprocess.CalledProcessError as e:
             logger.error(f"Pyrodigal command failed with exit code {e.returncode}")
             logger.error(f"Command: {e.cmd}")
@@ -138,6 +181,15 @@ def main():
              "Default: .gff\n"
              "Example: --gff-ext .gff"
     )
+    parser.add_argument(
+        "--no-clean-proteins",
+        dest="clean_proteins",
+        action="store_false",
+        help="Disable post-processing of protein FASTA files.\n"
+             "By default, headers are truncated to the ORF name (e.g. '>ASBP005A_0000001_1'),\n"
+             "sequences are unwrapped onto a single line, and the trailing '*' is removed.\n"
+             "Example: --no-clean-proteins"
+    )
 
     args = parser.parse_args()
 
@@ -148,7 +200,8 @@ def main():
         output_format=args.output_format,
         procedure=args.procedure,
         protein_ext=args.protein_ext,
-        gff_ext=args.gff_ext
+        gff_ext=args.gff_ext,
+        clean_proteins=args.clean_proteins
     )
 
 
