@@ -1,0 +1,153 @@
+Bootstrap: docker
+From: condaforge/miniforge3:25.3.0-3 # Using AlmaLinux 9, a stable RHEL clone
+
+%environment
+    # We explicitly set CONDA_HOME to ensure its bin is in PATH for clarity
+    export CONDA_HOME="/opt/conda" # Default install path for miniforge/miniconda images
+    export PATH="${CONDA_HOME}/bin:$PATH"
+    # Set LANG and LC_ALL to avoid locale warnings in some environments
+    export LANG=C.UTF-8
+    export LC_ALL=C.UTF-8
+    export PATH="/opt/conda/envs/fasttree_env/bin/:$PATH"
+
+%post
+    echo "--- Starting Apptainer build post-processing ---"
+
+    # Conda is already installed. Initialize base environment.
+    # The `eval` is crucial for conda commands to be recognized
+    eval "$(conda shell.bash hook)"
+    
+    # Activate base env if not already, to ensure `conda` commands work
+    conda activate base
+
+    echo "Creating and installing FastTree environment..."
+    # Install FastTree for approximately-maximum-likelihood phylogenetic tree inference
+    # from nucleotide or protein alignments. The bioconda package provides the
+    # single-threaded `FastTree` binary and the OpenMP-enabled `FastTreeMP` binary.
+    # Use mamba for faster dependency resolution.
+    conda create -n fasttree_env -y fasttree=2.2.0 mamba -c bioconda -c conda-forge
+
+    echo "Cleaning Conda cache to reduce container size..."
+    conda clean --all -f -y
+
+    echo "--- Apptainer build post-processing complete ---"
+
+%files
+    # This section is currently empty.
+    # Files added here would be copied from the host into the container.
+    # Example: /path/to/host/script.sh /opt/container/script.sh
+
+%runscript
+    # This wrapper script ensures the FastTree Conda environment is properly activated
+    # before executing a FastTree command.
+    # It checks for conda.sh to ensure robustness.
+    if [ -f "${CONDA_HOME}/etc/profile.d/conda.sh" ]; then
+        . "${CONDA_HOME}/etc/profile.d/conda.sh"
+    else
+        echo "Error: conda.sh not found. Conda environment might not be correctly set up."
+        exit 1
+    fi
+
+    # Activate the FastTree environment
+    conda activate fasttree_env
+
+    # This container supports both FastTree and FastTreeMP. Require a command.
+    if [ "$#" -eq 0 ]; then
+        echo "This container includes FastTree 2.2.0 (FastTree, FastTreeMP)."
+        echo "Please specify a command to run, e.g., 'FastTree' or 'FastTreeMP'."
+        echo "For help, use 'apptainer exec <image.sif> FastTree -help'."
+        exit 1
+    fi
+
+    # Execute the specified command with all arguments.
+    exec "$@"
+
+%test
+    echo "--- Starting Apptainer container tests ---"
+    # Ensure conda is initialized to activate the environment
+    if [ -f "${CONDA_HOME}/etc/profile.d/conda.sh" ]; then
+        . "${CONDA_HOME}/etc/profile.d/conda.sh"
+    else
+        echo "Error: conda.sh not found. Conda environment might not be correctly set up for testing."
+        exit 1
+    fi
+
+    # Activate the FastTree environment for testing
+    conda activate fasttree_env
+
+    # Test that both FastTree binaries can be found and execute.
+    echo "Running FastTree -help test..."
+    if FastTree -help &> /dev/null; then
+        echo "FastTree -help command successful."
+    else
+        echo "Error: FastTree -help command failed."
+        exit 1
+    fi
+
+    echo "Running FastTreeMP -help test..."
+    if FastTreeMP -help &> /dev/null; then
+        echo "FastTreeMP -help command successful."
+    else
+        echo "Error: FastTreeMP -help command failed."
+        exit 1
+    fi
+
+    # Functional test: infer a tree from a tiny protein alignment and check
+    # that a Newick string is produced.
+    echo "Running FastTree functional test on a small protein alignment..."
+    TEST_DIR=$(mktemp -d)
+    printf '>seq1\nMKVLAAGIVALLLAAGCSSA\n>seq2\nMKVLAAGIVALLLAVGCSSA\n>seq3\nMKVLSAGIVALLLAAGCTSA\n>seq4\nMRVLAAGLVALLLAAGCSSV\n' > "${TEST_DIR}/test.afa"
+    if FastTree -quiet "${TEST_DIR}/test.afa" > "${TEST_DIR}/test.tree" 2> /dev/null && grep -q 'seq1' "${TEST_DIR}/test.tree"; then
+        echo "FastTree functional test successful."
+    else
+        echo "Error: FastTree functional test failed."
+        rm -rf "${TEST_DIR}"
+        exit 1
+    fi
+    rm -rf "${TEST_DIR}"
+
+    echo "--- Apptainer container tests complete ---"
+
+%labels
+    Maintainer "Ben Peterson <petersob@uwm.edu>"
+    Version "2.2.0" # Matches the FastTree version installed
+    ReleaseDate "2026-12-03" # Current date
+    License "GPL-2.0-or-later"
+    Description "Peterson Lab Bioinformatic Scaffold - Apptainer container for FastTree 2.2.0, a tool for inferring approximately-maximum-likelihood phylogenetic trees from nucleotide or protein alignments."
+    Homepage "https://morgannprice.github.io/fasttree"
+    Source "https://github.com/petersonben50/Peterson_Lab_Bioinformatics_Scaffold/blob/main/containers/fasttree.def"
+
+%help
+    This container encapsulates FastTree 2.2.0 for inferring approximately-
+    maximum-likelihood phylogenetic trees from multiple sequence alignments
+    of nucleotide or protein sequences.
+
+    Key features:
+    - Fast approximate maximum-likelihood tree inference for large alignments
+    - Protein (JTT, WAG, LG) and nucleotide (JC, GTR) substitution models
+    - CAT approximation for rate heterogeneity across sites (optionally -gamma)
+    - Shimodaira-Hasegawa-like local support values
+    - Multi-threaded inference via FastTreeMP (set OMP_NUM_THREADS)
+
+    Usage:
+      apptainer run <image.sif> <FastTree|FastTreeMP> [options] alignment.afa > tree.nwk
+
+    Basic examples:
+      # Protein tree with the LG model and gamma-based likelihoods
+      apptainer run fasttree.sif FastTree -lg -gamma proteins.afa > proteins.tree
+
+      # Nucleotide tree with the GTR model
+      apptainer run fasttree.sif FastTree -nt -gtr nucleotides.afa > nucleotides.tree
+
+      # Multi-threaded protein tree using 8 threads
+      OMP_NUM_THREADS=8 apptainer run fasttree.sif FastTreeMP -lg proteins.afa > proteins.tree
+
+    Input alignments may be in FASTA or interleaved PHYLIP format. Output is a
+    Newick-format tree written to standard output.
+
+    For detailed usage and available options, execute:
+      apptainer exec <image.sif> FastTree -help
+      apptainer exec <image.sif> FastTree -expert
+
+    This container is part of the Peterson Lab Bioinformatics Scaffold (PLBS)
+    designed for reproducible and traceable bioinformatics analyses.
