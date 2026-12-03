@@ -5,6 +5,8 @@ import os
 import subprocess
 import sys
 
+from hmm_cutoffs import parse_hmm_header, select_cutoff
+
 
 # --- Setup Logging ---
 logging.basicConfig(level=logging.INFO, format='[%(asctime)s] %(levelname)s: %(message)s', stream=sys.stderr)
@@ -146,6 +148,8 @@ def run_hmmsearch(
     cut_tc: bool = False,
     cut_ga: bool = False,
     cut_nc: bool = False,
+    cut_auto: bool = False,
+    fallback_evalue: float = None,
     dom_evalue_cutoff: float = None,
     min_hmm_coverage: float = None,
     min_target_coverage: float = None,
@@ -169,6 +173,16 @@ def run_hmmsearch(
 
     os.makedirs(output_dir, exist_ok=True)
     logger.info(f"Output directory: {output_dir}")
+
+    # With --cut-auto the threshold is read from the model header once
+    # (TC -> GA -> NC, else the fallback E-value) and reused for every input.
+    auto_cutoff = None
+    if cut_auto:
+        auto_cutoff = select_cutoff(parse_hmm_header(hmm_model), fallback_evalue)
+        logger.info(
+            f"Auto-selected threshold for {os.path.basename(hmm_model)}: "
+            f"{auto_cutoff.cutoff_type} ({auto_cutoff.value:g}) -> {' '.join(auto_cutoff.hmmsearch_args)}"
+        )
 
     for input_faa in input_orf_files:
         if not os.path.exists(input_faa):
@@ -200,7 +214,9 @@ def run_hmmsearch(
         if needs_domtblout:
             cmd.extend(["--domtblout", domtblout_path])
 
-        if cut_tc:
+        if auto_cutoff is not None:
+            cmd.extend(auto_cutoff.hmmsearch_args)
+        elif cut_tc:
             cmd.append("--cut_tc")
         elif cut_ga:
             cmd.append("--cut_ga")
@@ -310,6 +326,22 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Use curated noise cutoff from model annotation (hmmsearch --cut_nc).",
     )
+    cutoff_group.add_argument(
+        "--cut-auto",
+        action="store_true",
+        help=(
+            "Pick the threshold from the model header: trusted cutoff (TC) if present, "
+            "else gathering cutoff (GA), else noise cutoff (NC). Models with none of these "
+            "use --fallback-evalue."
+        ),
+    )
+
+    parser.add_argument(
+        "--fallback-evalue",
+        type=float,
+        default=1e-5,
+        help="Sequence E-value (-E) used by --cut-auto when a model has no TC/GA/NC cutoff. Default: 1e-5",
+    )
 
     parser.add_argument(
         "--dom-evalue-cutoff",
@@ -380,6 +412,8 @@ def main():
         parser.error("--cpu must be >= 1")
     if args.evalue_cutoff is not None and args.evalue_cutoff <= 0:
         parser.error("--evalue-cutoff must be > 0")
+    if args.fallback_evalue <= 0:
+        parser.error("--fallback-evalue must be > 0")
     if args.dom_evalue_cutoff is not None and args.dom_evalue_cutoff <= 0:
         parser.error("--dom-evalue-cutoff must be > 0")
     if args.min_hmm_coverage is not None and not (0 < args.min_hmm_coverage <= 1):
@@ -395,6 +429,8 @@ def main():
         cut_tc=args.cut_tc,
         cut_ga=args.cut_ga,
         cut_nc=args.cut_nc,
+        cut_auto=args.cut_auto,
+        fallback_evalue=args.fallback_evalue,
         dom_evalue_cutoff=args.dom_evalue_cutoff,
         min_hmm_coverage=args.min_hmm_coverage,
         min_target_coverage=args.min_target_coverage,
