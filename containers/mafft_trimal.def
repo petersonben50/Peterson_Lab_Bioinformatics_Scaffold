@@ -43,7 +43,7 @@ From: condaforge/miniforge3:25.3.0-3
 
     Run the scaffold wrapper with the repository bound at /work:
       apptainer exec -B "$PWD":/work mafft_trimal.sif \
-        python /work/executables/MGassemblyAnnotation/align_MGassembly_proteins_by_mafft.py \
+        python /work/executables/MGassemblyAnnotation/annotate_MGassembly_proteins_MAFFT.py \
         --input-proteins /work/hits.faa --reference-proteins /work/references.faa \
         --output-dir /work/results/alignment --threads 4
 
