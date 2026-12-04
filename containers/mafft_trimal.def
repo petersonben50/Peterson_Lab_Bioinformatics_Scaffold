@@ -1,0 +1,51 @@
+Bootstrap: docker
+From: condaforge/miniforge3:25.3.0-3
+
+%environment
+    export CONDA_HOME="/opt/conda"
+    export PATH="/opt/conda/envs/mafft_trimal_env/bin:/opt/conda/bin:$PATH"
+    export LANG=C.UTF-8
+    export LC_ALL=C.UTF-8
+
+%post
+    set -eu
+    conda create -n mafft_trimal_env -y --override-channels \
+        -c conda-forge -c bioconda --strict-channel-priority \
+        python=3.12 mafft=7.525 trimal=1.5.1
+    conda clean --all -f -y
+
+%runscript
+    if [ "$#" -eq 0 ]; then
+        echo "Specify a command: python, mafft, or trimal." >&2
+        exit 1
+    fi
+    exec "$@"
+
+%test
+    set -eu
+    python --version
+    mafft --version
+    trimal --version
+
+%labels
+    Version "MAFFT-7.525_trimAl-1.5.1"
+    ReleaseDate "2026-12-03"
+    License "MAFFT: BSD; trimAl: GPL-3.0-or-later"
+    Description "Protein alignment with MAFFT 7.525 and column filtering with trimAl 1.5.1."
+    Source "https://github.com/petersonben50/Peterson_Lab_Bioinformatics_Scaffold/blob/main/containers/mafft_trimal.def"
+
+%help
+    MAFFT 7.525, trimAl 1.5.1, and Python 3.12 for protein alignments.
+    Tools are available directly on PATH for apptainer exec.
+
+    Build:
+      apptainer build mafft_trimal.sif containers/mafft_trimal.def
+
+    Run the scaffold wrapper with the repository bound at /work:
+      apptainer exec -B "$PWD":/work mafft_trimal.sif \
+        python /work/executables/MGassemblyAnnotation/align_MGassembly_proteins_by_mafft.py \
+        --input-proteins /work/hits.faa --reference-proteins /work/references.faa \
+        --output-dir /work/results/alignment --threads 4
+
+    Omit --reference-proteins to align only identified proteins.
+    Infer a tree from the filtered alignment using the separate FastTree image.
